@@ -278,40 +278,45 @@ class ZapFlowPro(ctk.CTk):
             if os.path.basename(arquivo).startswith("~$"): continue
 
             try:
-                excel_file = pd.ExcelFile(arquivo)
+                # Usando o gerenciador de contexto 'with' para garantir que o arquivo seja fechado
                 dict_dfs = {}
                 alterou_arquivo = False
+                sheet_names = []
 
-                for aba in excel_file.sheet_names:
-                    df = pd.read_excel(arquivo, sheet_name=aba)
-                    df.columns = [str(c).strip().lower() for c in df.columns]
+                with pd.ExcelFile(arquivo) as excel_file:
+                    sheet_names = excel_file.sheet_names
+                    for aba in sheet_names:
+                        df = pd.read_excel(excel_file, sheet_name=aba)
+                        df.columns = [str(c).strip().lower() for c in df.columns]
 
-                    if 'nome' in df.columns and 'contato' in df.columns:
-                        if 'status' not in df.columns:
-                            df['status'] = ""
+                        if 'nome' in df.columns and 'contato' in df.columns:
+                            if 'status' not in df.columns:
+                                df['status'] = ""
 
-                        df['status'] = df['status'].astype(str).replace('nan', '')
-                        
-                        for index, linha in df.iterrows():
-                            if not self.rodando: break
-                            if str(linha['status']).lower() == 'enviado': continue
-
-                            nome_pessoa = str(linha['nome'])
-                            contato = self.limpar_numero(linha['contato'])
-
-                            if not contato or len(contato) < 8: continue
-
-                            msg_final = mensagem_app.replace("{nome}", nome_pessoa)
-                            self.escrever_log(f"➡️ Enviando para: {nome_pessoa}")
+                            df['status'] = df['status'].astype(str).replace('nan', '')
                             
-                            self.enviar_whatsapp(contato, msg_final, self.caminho_imagem)
+                            for index, linha in df.iterrows():
+                                if not self.rodando: break
+                                if str(linha['status']).lower() == 'enviado': continue
 
-                            df.at[index, 'status'] = 'Enviado'
-                            alterou_arquivo = True
-                            time.sleep(2)
+                                nome_pessoa = str(linha['nome'])
+                                contato = self.limpar_numero(linha['contato'])
 
-                    dict_dfs[aba] = df
+                                if not contato or len(contato) < 8: continue
 
+                                msg_final = mensagem_app.replace("{nome}", nome_pessoa)
+                                self.escrever_log(f"➡️ Enviando para: {nome_pessoa}")
+                                
+                                self.enviar_whatsapp(contato, msg_final, self.caminho_imagem)
+
+                                df.at[index, 'status'] = 'Enviado'
+                                alterou_arquivo = True
+                                time.sleep(2)
+
+                        dict_dfs[aba] = df
+
+                # Fora do 'with ExcelFile', o arquivo original de leitura está livre.
+                # Agora, se houver alteração, abrimos para escrita e fechamos imediatamente após.
                 if alterou_arquivo:
                     with pd.ExcelWriter(arquivo, engine='openpyxl') as writer:
                         for nome_aba, df_aba in dict_dfs.items():
